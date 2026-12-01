@@ -240,7 +240,7 @@ const FB={
 let store,cfg=null,cards=[],tx=[],view='inicio',curMes=THIS,selCat=null,started=false;
 const N=w=>cfg?.names?.[w]||(w==='a'?'Persona 1':'Persona 2');
 const CATS=()=>cfg?.cats||DEF_CATS;
-const cat=k=>CATS().find(c=>c.k===k)||{k,n:k,col:'#b8c4d6',fx:0,subs:[]};
+const cat=k=>CATS().find(c=>c.k===k)||(k==='sinreg'?{k,n:'Sin registrar (cuadre)',col:'#9aa4b2',fx:0,subs:[]}:{k,n:k,col:'#b8c4d6',fx:0,subs:[]});
 const dop=(v,c)=>c==='USD'?v*(cfg?.rate||1):v;
 const conv=(v,from,to)=>from===to?v:(to==='USD'?v/(cfg?.rate||1):v*(cfg?.rate||1));
 const cname=c=>`${c.n} ···${c.l4}`;
@@ -249,12 +249,14 @@ const gm=g=>g.date?Math.ceil(Math.max(0,(+g.t||0)-saved(g))/Math.max(1,mBetween(
 const days=d=>{const t=new Date(NOW.getFullYear(),NOW.getMonth(),d);if(d<NOW.getDate())t.setMonth(t.getMonth()+1);return Math.round((t-new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate()))/864e5)};
 
 function totals(mes){
-  const T={inc:0,gas:0,fix:0,hor:0,meta:0,per:0,perW:{a:0,b:0},by:{},incW:{a:{},b:{}},list:tx.filter(t=>t.mes===mes)};
+  const T={inc:0,gas:0,fix:0,hor:0,meta:0,per:0,cardG:0,pay:0,perW:{a:0,b:0},by:{},incW:{a:{},b:{}},list:tx.filter(t=>t.mes===mes)};
   for(const t of T.list){const v=dop(+t.v,t.c);
     if(t.t==='i'){T.inc+=v;T.incW[t.w][t.src||'Otro']=(T.incW[t.w][t.src||'Otro']||0)+v}
     else if(t.t==='a'){if(t.goal)T.meta+=v;else{T.per+=v;T.perW[t.w]+=v}}
-    else if(t.t==='g'){T.gas+=v;T.by[t.k]=(T.by[t.k]||0)+v;if(t.h)T.hor+=v;else if(cat(t.k).fx)T.fix+=v}}
-  T.libre=T.inc-T.gas-T.meta-T.per;return T;
+    else if(t.t==='p'){T.pay+=v}
+    else if(t.t==='g'){T.gas+=v;if(t.m)T.cardG+=v;T.by[t.k]=(T.by[t.k]||0)+v;if(t.h)T.hor+=v;else if(cat(t.k).fx)T.fix+=v}}
+  /* compras con tarjeta: se restan de lo libre cuando se paga la tarjeta, no al comprar (así no se cuentan dos veces) */
+  T.libre=T.inc-(T.gas-T.cardG)-T.pay-T.meta-T.per;return T;
 }
 
 /* ---------- vistas ---------- */
@@ -279,6 +281,9 @@ function inicio(){
   <div class="card"><div class="note">Les queda libre ${curMes===THIS?'este mes':'en '+mLabel(curMes,{month:'long'})}</div>
     <div class="big ${T.libre<0?'warn':''}">${RD(T.libre)}</div>
     <div class="note">Ingresos ${RD(T.inc)} · Gastos ${RD(T.gas)} · Metas ${RD(T.meta)} · Fondos personales ${RD(T.per)}</div>
+    ${T.cardG||T.pay?`<div class="note" style="margin-top:6px">Pagos de tarjeta <b>${RD(T.pay)}</b> (ya restados) · Compras con tarjeta ${RD(T.cardG)} (se restan cuando paguen la tarjeta)</div>`:''}
+    ${T.by.sinreg?`<div class="note" style="margin-top:6px">De los gastos, <b>${RD(T.by.sinreg)}</b> son sin registrar (salieron en el cuadre).</div>`:''}
+    ${curMes===THIS?'<button class="btn wide" style="margin-top:10px" data-act="cuadre">Cuadrar con lo que tenemos</button>':''}
     <h2 style="margin-top:16px">De cada RD$100 que ganan</h2>
     ${T.inc?`<div class="route">${parts.map(p=>`<i style="width:${per(p[1])}%;background:${p[2]}"></i>`).join('')}</div>
     <div class="legend">${parts.map(p=>`<span><span class="dot" style="background:${p[2]}"></span>${p[0]} <b class="num">${Math.round(per(p[1]))}</b></span>`).join('')}</div>`:'<p class="empty">Registren los ingresos del mes para ver a dónde va cada peso.</p>'}
@@ -336,12 +341,12 @@ function met(){
   <div class="meter"><i style="width:${Math.min(p,100)}%;background:#7ee0b5"></i></div>
   <div class="row"><span class="note">Ahorrado</span><span class="num">${RD(s)} de ${RD(g.t)} · ${Math.round(p)}%</span></div>
   <div class="row"><span class="note">Faltan</span><span class="num">${RD(Math.max(0,g.t-s))} en ${ml} meses</span></div>
-  <div class="row"><span class="note">Necesitan ahorrar</span><b class="num">${RD(gm(g))} / mes</b></div></div>`}
+  <div class="row"><span class="note">Necesitan ahorrar</span><b class="num">${RD(gm(g))} / mes</b></div><button class="btn main wide" style="margin-top:10px" data-act="apartar" data-id="${esc(g.id)}">Apartar dinero</button></div>`}
     return`<div class="card"><h2><span>${esc(g.n)}</span><span class="pill">sin fecha</span></h2>
   <div class="big" style="font-size:34px">${RD(s)}</div><div class="note">ahorrado hasta hoy${g.t?' de '+RD(g.t):''}</div>
   <div class="row"><span class="note">Aporte mensual planeado</span><span class="num">${RD(g.m)}</span></div>
   <div class="row"><span class="note">En 12 meses tendrían</span><span class="num">${RD(s+(+g.m||0)*12)}</span></div>
-  <div class="row"><span class="note">En 3 años tendrían</span><b class="num">${RD(s+(+g.m||0)*36)}</b></div></div>`}).join('')+'<p class="note">Para sumar a una meta usen + → Ahorro. Para editarlas: ⚙ Ajustes.</p>';
+  <div class="row"><span class="note">En 3 años tendrían</span><b class="num">${RD(s+(+g.m||0)*36)}</b></div><button class="btn main wide" style="margin-top:10px" data-act="apartar" data-id="${esc(g.id)}">Apartar dinero</button></div>`}).join('')+'<p class="note">Lo que apartan se resta de lo que les queda libre este mes. Para editar las metas: ⚙ Ajustes.</p>';
 }
 
 const F={m:null,r:6,y:5,h:false};
@@ -404,7 +409,7 @@ const WHO=()=>[['a',N('a')],['b',N('b')]];
 const cardFields=c=>[{id:'w',label:'Dueño',type:'select',opts:WHO(),v:c?.w||'a'},{id:'n',label:'Banco o nombre',req:1,v:c?.n,ph:'Ej. Visa Popular'},{id:'l4',label:'Últimos 4 dígitos',im:'numeric',req:1,v:c?.l4},{id:'c',label:'Moneda',type:'select',opts:[['DOP','Pesos (DOP)'],['USD','Dólares (USD)']],v:c?.c||'DOP'},{id:'lim',label:'Límite de crédito',type:'number',req:1,v:c?.lim},{id:'bal',label:'Saldo actual (lo que deben)',type:'number',req:1,v:c?.bal},{id:'cut',label:'Día de corte',type:'number',req:1,v:c?.cut},{id:'due',label:'Día límite de pago',type:'number',req:1,v:c?.due}];
 const cardCheck=v=>!/^\d{4}$/.test(v.l4)?'Los últimos 4 dígitos deben ser exactamente 4 números (nunca el número completo).':(v.cut<1||v.cut>31||v.due<1||v.due>31)?'Los días deben estar entre 1 y 31.':null;
 const fixFields=f=>[{id:'w',label:'¿De quién?',type:'select',opts:WHO(),v:f?.w||'a'},{id:'s',label:'Fuente',req:1,v:f?.s,ph:'Ej. Nombramiento público'},{id:'v',label:'Monto mensual',type:'number',req:1,v:f?.v},{id:'c',label:'Moneda',type:'select',opts:[['DOP','DOP'],['USD','USD']],v:f?.c||'DOP'},{id:'day',label:'Día aproximado de cobro',type:'number',req:1,v:f?.day}];
-const goalFields=(g,s)=>[{id:'n',label:'Nombre',req:1,v:g?.n},{id:'t',label:'Monto objetivo (RD$)',type:'number',v:g?.t,ph:'Opcional si no tiene fecha'},{id:'date',label:'Fecha meta (déjala vacía si no tiene)',type:'month',v:g?.date||''},{id:'m',label:'Aporte mensual planeado (si no tiene fecha)',type:'number',v:g?.m},{id:'s',label:'Ya ahorrado (RD$)',type:'number',v:s??0}];
+const goalFields=(g,s,ask)=>[{id:'n',label:'Nombre',req:1,v:g?.n},{id:'t',label:'Monto objetivo (RD$)',type:'number',v:g?.t,ph:'Opcional si no tiene fecha'},{id:'date',label:'Fecha meta (déjala vacía si no tiene)',type:'month',v:g?.date||''},{id:'m',label:'Aporte mensual planeado (si no tiene fecha)',type:'number',v:g?.m},{id:'s',label:'Ya ahorrado (RD$)',type:'number',v:s??0}].concat(ask?[{id:'src',label:'Si aumentaron lo ahorrado, ¿de dónde salió?',type:'select',opts:[['mes','Lo apartamos este mes (se resta de lo libre)'],['antes','Ya lo teníamos ahorrado de antes']],v:'mes'}]:[]);
 const goalCheck=v=>v.date&&!v.t?'Una meta con fecha necesita monto objetivo.':v.date&&mBetween(THIS,v.date)<1?'La fecha debe ser en el futuro.':null;
 
 async function editAction(act,id){
@@ -413,7 +418,9 @@ async function editAction(act,id){
   if(act==='e-card'){const c=cards.find(x=>x.id===id);return form(c?'Editar tarjeta':'Nueva tarjeta',cardFields(c),v=>cardCheck(v)||store.setCard({...v,id:c?.id||uid()}),c&&(()=>store.delCard(c.id)))}
   if(act==='e-fix'){const fx=cfg.fixed||[],f=fx.find(x=>x.id===id);return form(f?'Editar ingreso fijo':'Nuevo ingreso fijo',fixFields(f),v=>store.saveCfg({fixed:f?fx.map(x=>x.id===id?{...v,id}:x):[...fx,{...v,id:uid()}]}),f&&(()=>store.saveCfg({fixed:fx.filter(x=>x.id!==id)})))}
   if(act==='e-var'){const vs=cfg.varSrc||{};return form('Fuentes variables',[{id:'a',label:N('a')+' (separadas por coma)',v:(vs.a||[]).join(', ')},{id:'b',label:N('b')+' (separadas por coma)',v:(vs.b||[]).join(', ')}],v=>store.saveCfg({varSrc:{a:v.a.split(',').map(x=>x.trim()).filter(Boolean),b:v.b.split(',').map(x=>x.trim()).filter(Boolean)}}))}
-  if(act==='e-goal'){const gs=cfg.goals||[],g=gs.find(x=>x.id===id);return form(g?'Editar meta':'Nueva meta',goalFields(g,g?saved(g):0),v=>{const e=goalCheck(v);if(e)return e;const gid=g?.id||uid(),ng={id:gid,n:v.n,t:+v.t||0,date:v.date||'',m:+v.m||0};return store.saveCfg({goals:g?gs.map(x=>x.id===gid?ng:x):[...gs,ng],goalSaved:{...(cfg.goalSaved||{}),[gid]:+v.s||0}})},g&&(()=>store.saveCfg({goals:gs.filter(x=>x.id!==id)})))}
+  if(act==='e-goal'){const gs=cfg.goals||[],g=gs.find(x=>x.id===id);return form(g?'Editar meta':'Nueva meta',goalFields(g,g?saved(g):0,true),async v=>{const e=goalCheck(v);if(e)return e;const gid=g?.id||uid(),ng={id:gid,n:v.n,t:+v.t||0,date:v.date||'',m:+v.m||0};const old=g?saved(g):0,delta=(+v.s||0)-old;
+   if(delta>0&&v.src==='mes'){await store.addTx({id:uid(),t:'a',v:delta,c:'DOP',w:'a',date:TODAY,mes:THIS,ts:Date.now(),goal:gid,d:'Ahorro: '+v.n})}
+   return store.saveCfg({goals:g?gs.map(x=>x.id===gid?ng:x):[...gs,ng],goalSaved:{...(cfg.goalSaved||{}),[gid]:+v.s||0}})},g&&(()=>store.saveCfg({goals:gs.filter(x=>x.id!==id)})))}
   if(act==='e-cat'){const cs=CATS(),c=cs.find(x=>x.k===id);return form(c?'Editar categoría':'Nueva categoría',[{id:'n',label:'Nombre',req:1,v:c?.n},{id:'fx',label:'Es un gasto fijo (sin subcategorías ni hormiga)',type:'check',v:c?.fx},{id:'subs',label:'Subcategorías (separadas por coma)',v:(c?.subs||[]).join(', ')}],v=>{const nc={k:c?.k||uid(),n:v.n,col:c?.col||PAL[cs.length%PAL.length],fx:v.fx?1:0,subs:v.fx?[]:v.subs.split(',').map(x=>x.trim()).filter(Boolean)};return store.saveCfg({cats:c?cs.map(x=>x.k===c.k?nc:x):[...cs,nc]})},c&&(()=>store.saveCfg({cats:cs.filter(x=>x.k!==id)})))}
 }
 
@@ -473,9 +480,20 @@ async function delMov(id){
 }
 
 /* ---------- cierre semanal ---------- */
+
+/* ---------- cuadre: igualar "libre" con el dinero real ---------- */
+async function doCuadre(real){const T=totals(THIS),diff=Math.round((T.libre-real)*100)/100;if(Math.abs(diff)<1)return 0;
+ const base={id:uid(),v:Math.abs(diff),c:'DOP',w:'a',date:TODAY,mes:THIS,ts:Date.now()};
+ if(diff>0)await store.addTx({...base,t:'g',k:'sinreg',d:'Sin registrar (cuadre)',sb:'',h:false,m:''});
+ else await store.addTx({...base,t:'i',src:'Ajuste (cuadre)',d:'Dinero no registrado (cuadre)'});
+ return diff}
+function cuadre(){const T=totals(THIS);
+ form('Cuadrar con lo que tenemos',[{id:'dop',label:'Dinero disponible en pesos (RD$)',type:'number',req:1},{id:'usd',label:'Dinero disponible en dólares (US$), si tienen',type:'number'}],async v=>{const real=(+v.dop||0)+dop(+v.usd||0,'USD');const diff=await doCuadre(real);
+   setTimeout(()=>{form('Cuadre listo',[],()=>null,null,`<p class="note">${Math.abs(diff)<1?'Todo cuadra: lo que dice la app es lo que tienen.':diff>0?`Registramos <b>${RD(diff)}</b> como gastos sin registrar. Ahora "libre" muestra el dinero real.`:`Tenían <b>${RD(-diff)}</b> más de lo anotado; lo registramos como ingreso no anotado.`}</p>`);const tw=document.querySelector('#sb .two');if(tw)tw.outerHTML='<button type="button" class="btn main wide" style="margin-top:14px" data-act="close">Listo</button>'},350)},null,
+  `<p class="note">Según lo anotado, este mes les queda libre <b>${RD(T.libre)}</b>. Escriban cuánto tienen de verdad para gastar ahora (cuentas + efectivo), <b>sin contar</b> lo apartado para metas o fondos personales. La diferencia se registra sola.</p>`)}
 function cierre(){
   if(!cards.length){form('Cierre semanal',[],()=>null,null,'<p class="note">Primero agreguen tarjetas en Ajustes.</p>');return}
-  form('Cierre semanal',cards.map(c=>({id:c.id,label:`${N(c.w)} · ${cname(c)} (${c.c})`,type:'number',req:1,v:Math.round((+c.bal||0)*100)/100})),async v=>{for(const c of cards)if(+v[c.id]!==+c.bal)await store.setCard({...c,bal:+v[c.id]});await store.saveCfg({lastClose:TODAY})},null,'<p class="note">Copien el saldo actual que muestra la app de cada banco. Así se corrige cualquier compra que no anotaron.</p>');
+  form('Cierre semanal',cards.map(c=>({id:c.id,label:`${N(c.w)} · ${cname(c)} (${c.c})`,type:'number',req:1,v:Math.round((+c.bal||0)*100)/100})).concat([{id:'_real',label:`Dinero disponible hoy en RD$ (opcional, para cuadrar · la app dice ${RD(totals(THIS).libre)})`,type:'number'}]),async v=>{for(const c of cards)if(+v[c.id]!==+c.bal)await store.setCard({...c,bal:+v[c.id]});if(v._real!=='')await doCuadre(+v._real);await store.saveCfg({lastClose:TODAY})},null,'<p class="note">Copien el saldo actual que muestra la app de cada banco. Así se corrige cualquier compra que no anotaron. Abajo pueden cuadrar también el dinero disponible.</p>');
 }
 
 /* ---------- asistente de inicio ---------- */
@@ -538,7 +556,7 @@ document.addEventListener('click',async e=>{
   if(a==='fix'){const f=(cfg.fixed||[]).find(x=>x.id===id);if(f){b.disabled=true;const dd=curMes===THIS?TODAY:`${curMes}-${pad(Math.min(+f.day||1,28))}`;await store.addTx({id:uid(),t:'i',v:+f.v,c:f.c||'DOP',w:f.w,src:f.s,fid:f.id,d:f.s,date:dd,mes:curMes,ts:Date.now()})}return}
   if(a==='cat'){const k=b.dataset.k||null;selCat=selCat===k?null:k;return mov()}
   if(a==='del'){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='¿Borrar?';setTimeout(()=>{b.classList.remove('sure');b.textContent='✕'},3000);return}return delMov(id)}
-  if(a==='cierre')return cierre();
+  if(a==='cierre')return cierre();if(a==='cuadre')return cuadre();if(a==='apartar'){mv.t='a';openMov();const s=$('mgoal');if(s)s.value=b.dataset.id;return}
   if(a.startsWith('e-'))return editAction(a,id);
   if(a.startsWith('w-')){if(a==='w-next')return wizNext();if(a==='w-back'){wizKeep();step--;return wiz()}wizKeep();return wizEdit(a.slice(2),b.dataset.i===undefined?undefined:+b.dataset.i)}
   if(a==='export'){const data=JSON.stringify({cfg,cards,tx},null,1);try{const u=URL.createObjectURL(new Blob([data],{type:'application/json'}));const l=document.createElement('a');l.href=u;l.download=`economia-${TODAY}.json`;document.body.appendChild(l);l.click();l.remove()}catch(x){}try{await navigator.clipboard.writeText(data);b.textContent='Copia descargada (y copiada)'}catch(x){b.textContent='Copia descargada'}return}
